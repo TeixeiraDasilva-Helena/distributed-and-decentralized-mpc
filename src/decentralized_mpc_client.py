@@ -3,6 +3,29 @@ import casadi as ca
 from utils.plot import *
 
 def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_client, f, f_np, sigma, obs, Q, R, H, term, mode, dyn):
+
+    # helpers
+    def shift_pred(X):
+        return np.hstack([X[:, 1:], X[:, -1:]])
+
+    def sphere_target(x_self, x_other, radius):
+        # compute closest point on sphere of radius d_min around x_other to x_self
+        diff = x_other - x_self
+        dist_sq = ca.dot(diff, diff) + 1e-6  # squared distance with epsilon
+        dist = ca.sqrt(dist_sq)  # smooth sqrt of non-zero value
+        return x_other - radius * diff / dist
+
+    def set_xt_others(m):
+        i = 0
+        for j in range(M):
+            if j == m:
+                continue
+            agents[m]["opti"].set_value(agents[m]["XYZ_others"][i], pred_X[j][0:3, :])
+            i += 1
+            
+    def set_xf_others(xt_val_client):
+        for m in range(1, M):
+            agents[m]["opti"].set_value(agents[m]["xf"], xt_val_client)
     
     assert mode in ("gauss-seidel", "jacobi"), f"Invalid mode: {mode}"
 
@@ -15,16 +38,16 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
     pred_U = np.zeros((M, nu, N))
 
     # build a local OCP for one agent, with other agents' XYZ as parameters
-    def build_agent_opti(m, xf_val_t):
+    def build_agent_opti(m, xf_val):
         opti = ca.Opti()
         X = opti.variable(nx, N + 1)
         U = opti.variable(nu, N)
         x0 = opti.parameter(nx, 1)
         xf = opti.parameter(nx, 1)
 
-        # set final state
+        # set final state of leader
         if m == 0:
-            opti.set_value(xf, xf_val_t.reshape((nx, 1)))
+            opti.set_value(xf, xf_val.reshape((nx, 1)))
         
         # control bounds and initial condition constraint
         opti.subject_to(X[:, 0] == x0)
@@ -44,7 +67,14 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
         for k in range(N):
             xk = X[:, k]
             uk = U[:, k]
-            J += ca.mtimes([(xk - xf).T, Q, (xk - xf)]) + ca.mtimes([uk.T, R, uk])
+            
+            if m == 0:
+                # leader targets exact goal position
+                J += ca.mtimes([(xk - xf).T, Q, (xk - xf)]) + ca.mtimes([uk.T, R, uk])
+            else:
+                # clients target sphere surface around leader
+                xk_target = ca.vertcat(sphere_target(xk[0:3], xf[0:3], d_min), xf[3:])
+                J += ca.mtimes([(xk - xk_target).T, Q, (xk - xk_target)]) + ca.mtimes([uk.T, R, uk])
 
             # forward Euler
             x_next = xk + dt * f(xk, uk)
@@ -56,13 +86,22 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
 
         # terminal cost
         xN = X[:, N]
-        J += ca.mtimes([(xN - xf).T, H, (xN - xf)])
-        if term:
-            opti.subject_to(xN == xf) # terminal constraint, xf
+        if m == 0:
+            # leader targets exact goal position
+            J += ca.mtimes([(xN - xf).T, H, (xN - xf)])
+            if term:
+                opti.subject_to(xN == xf) # terminal constraint, xf
+        else:
+            # clients target sphere surface around leader
+            xN_target = ca.vertcat(sphere_target(xN[0:3], xf[0:3], d_min), xf[3:])
+            J += ca.mtimes([(xN - xN_target).T, H, (xN - xN_target)])
+            if term:
+                # be at distance d_min from leader
+                opti.subject_to(ca.sumsqr(xN[0:3] - xf[0:3]) == d_min ** 2) # terminal constraint
 
         # push initial interpolated predictions for warm-starting
         x0_m = x0_val[m, :].reshape(nx, 1)
-        xf_m = xf_val_t.reshape(nx, 1)
+        xf_m = xf_val.reshape(nx, 1)
         pred_X[m] = np.hstack([x0_m + (k / float(N)) * (xf_m - x0_m) for k in range(N + 1)])
 
         opti.minimize(J)
@@ -77,22 +116,6 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
     agents = [build_agent_opti(m, x0_val_client) for m in range(1, M)]
     agents.insert(0, build_agent_opti(0, xf_val_client))
     
-    # helpers
-    def shift_pred(X):
-        return np.hstack([X[:, 1:], X[:, -1:]])
-
-    def set_XYZ_others(m):
-        i = 0
-        for j in range(M):
-            if j == m:
-                continue
-            agents[m]["opti"].set_value(agents[m]["XYZ_others"][i], pred_X[j][0:3, :])
-            i += 1
-            
-    def set_XYZ_client(xt_val_client):
-        for m in range(1, M):
-            agents[m]["opti"].set_value(agents[m]["xf"], xt_val_client)
-
     # logs for plotting
     x_cl = np.zeros((M, nx, T + 1), dtype=float)
     x_cl[:, :, 0] = x0_val.copy()
@@ -109,14 +132,14 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
 
         if mode == "jacobi":
             for m in range(M):
-                set_XYZ_others(m)
+                set_xt_others(m)
 
-        set_XYZ_client(xt_val_client)
+        set_xf_others(xt_val_client)
 
         for m in range(M):
             
             if mode == "gauss-seidel":
-                set_XYZ_others(m)
+                set_xt_others(m)
                 
             # set initial-state parameters
             opti = agents[m]["opti"]
@@ -152,7 +175,7 @@ def dmpc_decentralized_client(T, M, d_min, dt, N, nx, nu, U_lim, x0_val, xf_val_
             if m == 0:
                 xt_val_client = Xk[0]
 
-
+            
     # plot
     J_cl_avg = np.mean(J_cl)
     plot_t(t_max, T, M, x_cl, u_cl, J_cl_avg, f"{dyn}_decentralized_client", mode)

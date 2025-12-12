@@ -10,7 +10,7 @@ from src.decentralized_mpc_client import dmpc_decentralized_client
 M = 2
 
 # minimum separation distance
-d_min = 0.0
+d_min = 0.5
 
 # discretization
 dt = 0.5

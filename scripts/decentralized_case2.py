@@ -10,12 +10,12 @@ from src.decentralized_mpc import dmpc_decentralized
 M = 3
 
 # minimum separation distance
-d_min = 0.0
+d_min = 0.5
 
 # discretization
-dt = 0.5
-N = 25
-T = 50
+dt = 0.1
+N = 50
+T = 125
 
 # state and input dimensions
 nx = 12

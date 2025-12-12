@@ -10,7 +10,7 @@ from src.decentralized_mpc_rendezvous import dmpc_decentralized_rendezvous
 M = 2
 
 # minimum separation distance
-d_min = 0.0
+d_min = 0.5
 
 # discretization
 dt = 0.5
