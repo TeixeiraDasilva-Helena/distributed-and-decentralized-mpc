@@ -26,6 +26,7 @@ conda activate dmpc
 
 ### How to Run 
 ```bash
+cd scripts
 python distributedMPC_examples.py
 ```
 The command line will prompt you to choose to run one of the cases represented in the paper or a new example case.
