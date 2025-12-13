@@ -20,11 +20,15 @@ conda activate dmpc
 
 ## Distributed MPC
 
-# How to Run 
+### How to Run 
 ```bash
 python distributedMPC_examples.py
 ```
 The command line will prompt you to choose to run one of the cases represented in the paper or a new example case.
 
-# Output
+### Output
 State and control trajectories for each agent, with optional plots and animations of the multi-agent system.
+
+
+## Authors 
+Helena Teixeira-Dasilva, Derek Chibuzor, Adarsh Rajguru
