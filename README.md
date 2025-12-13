@@ -40,6 +40,7 @@ State and control trajectories for each agent, with optional plots and animation
 
 ### How to Run
 ```bash
+# run from the project root directory
 python -m scripts.decentralized_case1
 python -m scripts.decentralized_case2
 python -m scripts.decentralized_case3
